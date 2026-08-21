@@ -10,6 +10,7 @@ import type {
   PromptTemplate,
   QuotaSnapshot,
   RecentSession,
+  SessionSearchResult,
   SessionSnapshot,
   SessionSummary,
   TodoItem,
@@ -73,6 +74,12 @@ export async function restartManager(): Promise<void> {
 
 export async function listRecentSessions(cwd: string): Promise<RecentSession[]> {
   return request<RecentSession[]>(`/api/sessions/recent?cwd=${encodeURIComponent(cwd)}`)
+}
+
+export async function searchSessions(cwd: string, query: string): Promise<SessionSearchResult[]> {
+  return request<SessionSearchResult[]>(
+    `/api/search?q=${encodeURIComponent(query)}&cwd=${encodeURIComponent(cwd)}`,
+  )
 }
 
 export async function listDirectories(path: string): Promise<DirectoryListing> {

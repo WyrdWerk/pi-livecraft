@@ -18,6 +18,7 @@ type CoreCommandId =
   | 'focus-composer'
   | 'next-session'
   | 'previous-session'
+  | 'search-sessions'
   | 'toggle-conversation-view'
   | 'open-explorer'
 export type WidgetCommandId = `open-widget-${RightWidget}`
@@ -45,6 +46,7 @@ export const commandDefinitions: CommandDefinition[] = [
   { id: 'focus-composer', label: 'Focus composer' },
   { id: 'next-session', label: 'Next session' },
   { id: 'previous-session', label: 'Previous session' },
+  { id: 'search-sessions', label: 'Search sessions' },
   { id: 'toggle-conversation-view', label: 'Toggle conversation view' },
   { id: 'open-explorer', label: 'Open folder in explorer' },
   ...rightWidgetDefinitions.map(({ id, label }) => ({
@@ -68,6 +70,7 @@ export const defaultShortcuts: Partial<Record<CommandId, string>> = {
   'focus-composer': 'alt+2',
   'next-session': 'alt+arrowright',
   'previous-session': 'alt+arrowleft',
+  'search-sessions': 'alt+f',
   'open-explorer': 'alt+o',
   'open-widget-analysis': 'alt+a',
   'open-widget-git': 'alt+g',

@@ -218,3 +218,98 @@ function shortenPrompt(prompt: string): string {
 function isNotFound(error: unknown): boolean {
   return isObject(error) && error.code === 'ENOENT'
 }
+
+const MAX_SEARCH_SESSION_BYTES = 32 * 1024 * 1024
+
+/** A session matching a full-text query, with a short excerpt for display. */
+export interface SessionSearchResult {
+  id: string
+  name: string
+  sessionPath: string
+  snippet: string
+  matchCount: number
+  updatedAt: number
+}
+
+/** Full-text searches recent Pi sessions across user and assistant message content. */
+export async function searchPiSessions(
+  cwd: string,
+  query: string,
+  directory = sessionDirectory,
+): Promise<SessionSearchResult[]> {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+  const recent = await listRecentPiSessions(cwd, directory)
+  const results: SessionSearchResult[] = []
+  for (const session of recent) {
+    const match = await searchSession(session, needle)
+    if (match) results.push(match)
+  }
+  return results
+}
+
+/** Reads a session's full history (bounded) and counts query matches in message text. */
+async function searchSession(
+  recent: RecentSession,
+  needle: string,
+): Promise<SessionSearchResult | null> {
+  let size: number
+  try {
+    size = (await stat(recent.sessionPath)).size
+  } catch {
+    return null
+  }
+  if (size > MAX_SEARCH_SESSION_BYTES) return null
+  let lines: string[]
+  try {
+    lines = (await readFile(recent.sessionPath, 'utf8')).split('\n')
+  } catch {
+    return null
+  }
+  let matchCount = 0
+  let snippet: string | undefined
+  for (let index = 1; index < lines.length; index += 1) {
+    const value = parseLine(lines[index])
+    if (!value || value.type !== 'message' || !isObject(value.message)) continue
+    const role = value.message.role
+    if (role !== 'user' && role !== 'assistant') continue
+    const content = textContent(value.message.content)
+    if (!content) continue
+
+    if (snippet === undefined && content.toLowerCase().includes(needle)) {
+      snippet = makeSnippet(content, needle)
+    }
+    matchCount += countSubstring(content.toLowerCase(), needle)
+  }
+  if (matchCount === 0) return null
+  return {
+    id: recent.id,
+    name: recent.name,
+    sessionPath: recent.sessionPath,
+    snippet: snippet ?? '',
+    matchCount,
+    updatedAt: recent.updatedAt,
+  }
+}
+
+/** Centers the first match so results read naturally without leaking unrelated context. */
+function makeSnippet(content: string, needle: string): string {
+  const index = content.toLowerCase().indexOf(needle)
+  if (index < 0) return `${content.slice(0, 160).trim()}…`
+  const start = Math.max(0, index - 40)
+  const end = Math.min(content.length, index + needle.length + 80)
+  const prefix = start > 0 ? '…' : ''
+  const suffix = end < content.length ? '…' : ''
+  return `${prefix}${content.slice(start, end)}${suffix}`
+}
+
+function countSubstring(haystack: string, needle: string): number {
+  if (!needle) return 0
+  let count = 0
+  let index = haystack.indexOf(needle)
+  while (index !== -1) {
+    count += 1
+    index = haystack.indexOf(needle, index + needle.length)
+  }
+  return count
+}

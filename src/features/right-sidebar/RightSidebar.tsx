@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -15,18 +17,29 @@ import type {
   QuotaSnapshot,
   SessionSummary,
 } from '../../../shared/types.ts'
-import { GitWidget } from '../git/GitWidget.tsx'
-import { QuotaWidget } from '../quotas/QuotaWidget.tsx'
 import { railQuota, type QuotaProvider } from '../quotas/quota-display.ts'
-import { SessionAnalysisWidget } from '../session-analysis/SessionAnalysisWidget.tsx'
 import type {
   SessionAnalysis,
   SessionAnalysisTarget,
 } from '../session-analysis/session-analysis.ts'
-import { TodoWidget } from '../todo/TodoWidget.tsx'
 import { loadTodos } from '../todo/todo-cache.ts'
 import { maxRightSidebarWidth, minRightSidebarWidth, type RightWidget } from './right-sidebar.ts'
 import { WidgetLayout } from './WidgetLayout.tsx'
+
+const LazyGitWidget = lazy(() =>
+  import('../git/GitWidget.tsx').then((module) => ({ default: module.GitWidget }))
+)
+const LazyQuotaWidget = lazy(() =>
+  import('../quotas/QuotaWidget.tsx').then((module) => ({ default: module.QuotaWidget }))
+)
+const LazySessionAnalysisWidget = lazy(() =>
+  import('../session-analysis/SessionAnalysisWidget.tsx').then((module) => ({
+    default: module.SessionAnalysisWidget,
+  }))
+)
+const LazyTodoWidget = lazy(() =>
+  import('../todo/TodoWidget.tsx').then((module) => ({ default: module.TodoWidget }))
+)
 
 export interface RailAction {
   key: string
@@ -171,65 +184,67 @@ export function RightSidebar({
             role='separator'
             tabIndex={0}
           />
-          <section
-            aria-label={panelLabel(activeWidget)}
-            className='right-sidebar-content'
-            id={`${activeWidget}-panel`}
-            key={activeWidget ?? 'empty'}
-          >
-            {activeWidget === 'analysis' && analysis && (
-              <WidgetLayout
-                header={
-                  <div>
-                    <strong>Session analysis</strong>
-                    <span>
-                      {analysis
-                        .requests
-                        .length} request{analysis
+          <Suspense fallback={null}>
+            <section
+              aria-label={panelLabel(activeWidget)}
+              className='right-sidebar-content'
+              id={`${activeWidget}-panel`}
+              key={activeWidget ?? 'empty'}
+            >
+              {activeWidget === 'analysis' && analysis && (
+                <WidgetLayout
+                  header={
+                    <div>
+                      <strong>Session analysis</strong>
+                      <span>
+                        {analysis
                           .requests
-                          .length > 1
-                        ? 's'
-                        : ''} analyzed
-                    </span>
-                  </div>
-                }
-              >
-                <SessionAnalysisWidget
-                  analysis={analysis}
-                  onNavigate={onAnalysisNavigate}
-                  sessionId={activeSessionId}
+                          .length} request{analysis
+                            .requests
+                            .length > 1
+                          ? 's'
+                          : ''} analyzed
+                      </span>
+                    </div>
+                  }
+                >
+                  <LazySessionAnalysisWidget
+                    analysis={analysis}
+                    onNavigate={onAnalysisNavigate}
+                    sessionId={activeSessionId}
+                  />
+                </WidgetLayout>
+              )}
+              {activeWidget === 'git' && snapshot && (
+                <LazyGitWidget
+                  onCommit={onCommit}
+                  onDiscard={onDiscard}
+                  onFileSelect={onFileSelect}
+                  onPush={onPush}
+                  onRefresh={onRefresh}
+                  onReset={onReset}
+                  onRevert={onRevert}
+                  snapshot={snapshot}
                 />
-              </WidgetLayout>
-            )}
-            {activeWidget === 'git' && snapshot && (
-              <GitWidget
-                onCommit={onCommit}
-                onDiscard={onDiscard}
-                onFileSelect={onFileSelect}
-                onPush={onPush}
-                onRefresh={onRefresh}
-                onReset={onReset}
-                onRevert={onRevert}
-                snapshot={snapshot}
-              />
-            )}
-            {activeWidget === 'quotas' && (
-              <QuotaWidget onRefresh={onQuotaRefresh} quotas={quotas} />
-            )}
-            {activeWidget === 'todo' && (
-              <TodoWidget
-                activeSessionId={activeSessionId}
-                compactingSessionIds={compactingSessionIds}
-                completedSessionIds={completedSessionIds}
-                onNavigateSession={onTodoNavigateSession}
-                onOpenCountChange={setTodoOpenCount}
-                onSendPrompt={onTodoSendPrompt}
-                onStartSession={onTodoStartSession}
-                sessions={sessions}
-                workspacePath={workspacePath}
-              />
-            )}
-          </section>
+              )}
+              {activeWidget === 'quotas' && (
+                <LazyQuotaWidget onRefresh={onQuotaRefresh} quotas={quotas} />
+              )}
+              {activeWidget === 'todo' && (
+                <LazyTodoWidget
+                  activeSessionId={activeSessionId}
+                  compactingSessionIds={compactingSessionIds}
+                  completedSessionIds={completedSessionIds}
+                  onNavigateSession={onTodoNavigateSession}
+                  onOpenCountChange={setTodoOpenCount}
+                  onSendPrompt={onTodoSendPrompt}
+                  onStartSession={onTodoStartSession}
+                  sessions={sessions}
+                  workspacePath={workspacePath}
+                />
+              )}
+            </section>
+          </Suspense>
         </div>
       )}
       <div className='right-sidebar-rail'>

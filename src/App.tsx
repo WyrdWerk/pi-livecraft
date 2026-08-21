@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import './App.css'
 import {
   commitChanges,
@@ -34,7 +43,6 @@ import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
 import { Conversation } from './features/conversation/Conversation.tsx'
 import { useConversationRuntime } from './features/conversation/useConversationRuntime.ts'
-import { AskUserQuestionDialog, ExtensionDialog } from './features/dialogs/Dialogs.tsx'
 import {
   isAgentSelector,
   isAskUserQuestionDialog,
@@ -49,7 +57,6 @@ import {
 } from './features/right-sidebar/right-sidebar.ts'
 import { RightSidebar } from './features/right-sidebar/RightSidebar.tsx'
 import { quotaProviderForModel } from './features/quotas/quota-display.ts'
-import { DirectoryPicker } from './features/workspace/DirectoryPicker.tsx'
 import { sidebarSessions } from './features/workspace/sidebar-sessions.ts'
 import { useWorkspaceSessions } from './features/workspace/useWorkspaceSessions.ts'
 import { WorkspaceSidebar } from './features/workspace/WorkspaceSidebar.tsx'
@@ -58,7 +65,8 @@ import {
   readWorkspaceSidebarCollapsed,
   readWorkspaceSidebarWidth,
 } from './features/workspace/workspace-sidebar.ts'
-import { CommandPalette, type PaletteCommand } from './features/commands/CommandPalette.tsx'
+import type { PaletteCommand } from './features/commands/CommandPalette.tsx'
+import { SessionSearch } from './features/commands/SessionSearch.tsx'
 import {
   commandDefinitions,
   defaultShortcuts,
@@ -68,7 +76,6 @@ import {
   shortcutFromEvent,
   type CommandId,
 } from './features/commands/command-registry.ts'
-import { SettingsPanel } from './features/settings/SettingsPanel.tsx'
 import { ManagerRuntimeNotice } from './features/manager/ManagerRuntimeNotice.tsx'
 import {
   allThemes,
@@ -90,6 +97,30 @@ import {
   type SessionAnalysisTarget,
 } from './features/session-analysis/session-analysis.ts'
 import './features/commands/commands.css'
+
+const LazyCommandPalette = lazy(() =>
+  import('./features/commands/CommandPalette.tsx').then((module) => ({
+    default: module.CommandPalette,
+  }))
+)
+const LazySettingsPanel = lazy(() =>
+  import('./features/settings/SettingsPanel.tsx').then((module) => ({
+    default: module.SettingsPanel,
+  }))
+)
+const LazyDirectoryPicker = lazy(() =>
+  import('./features/workspace/DirectoryPicker.tsx').then((module) => ({
+    default: module.DirectoryPicker,
+  }))
+)
+const LazyAskUserQuestionDialog = lazy(() =>
+  import('./features/dialogs/Dialogs.tsx').then((module) => ({
+    default: module.AskUserQuestionDialog,
+  }))
+)
+const LazyExtensionDialog = lazy(() =>
+  import('./features/dialogs/Dialogs.tsx').then((module) => ({ default: module.ExtensionDialog }))
+)
 
 const emptyAgentOptions: string[] = []
 const conversationViewDetails = {
@@ -170,6 +201,7 @@ function App() {
   const [themePreferences, setThemePreferences] = useState(() => readThemePreferences())
   const activeTheme = useMemo(() => resolveActiveTheme(themePreferences), [themePreferences])
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   // Transient UI requests and measurements
@@ -883,6 +915,10 @@ function App() {
       setCommandPaletteOpen(true)
       return
     }
+    if (id === 'search-sessions') {
+      setSessionSearchOpen(true)
+      return
+    }
     if (id === 'open-settings') {
       setSettingsOpen(true)
       return
@@ -1033,7 +1069,8 @@ function App() {
         ?.[0]
       if (!command) return
       if (
-        event.key === 'Escape' && (commandPaletteOpen || settingsOpen || dialog || document
+        event.key === 'Escape'
+        && (commandPaletteOpen || sessionSearchOpen || settingsOpen || dialog || document
           .querySelector(
             '[aria-modal="true"],.composer-select-content,[data-radix-select-content],.slash-commands',
           ))
@@ -1043,7 +1080,7 @@ function App() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [commandPaletteOpen, dialog, executeCommand, settingsOpen, shortcuts])
+  }, [commandPaletteOpen, dialog, executeCommand, sessionSearchOpen, settingsOpen, shortcuts])
 
   /** Positions the conversation on the element chosen from session analysis. */
   const navigateToAnalysisTarget = useCallback((target: SessionAnalysisTarget): void => {
@@ -1220,18 +1257,20 @@ function App() {
                   </div>
                   <div className='composer-area'>
                     {questionnaire && questionnaireInComposer && (
-                      <AskUserQuestionDialog
-                        canMinimize
-                        dialog={questionnaire}
-                        key={String(
-                          questionnaire
-                            .request
-                            .id,
-                        )}
-                        sessionName={selectedSession.name}
-                        onClose={() => closeDialog(questionnaire)}
-                        onError={(cause) => showToast('error', messageOf(cause))}
-                      />
+                      <Suspense fallback={null}>
+                        <LazyAskUserQuestionDialog
+                          canMinimize
+                          dialog={questionnaire}
+                          key={String(
+                            questionnaire
+                              .request
+                              .id,
+                          )}
+                          sessionName={selectedSession.name}
+                          onClose={() => closeDialog(questionnaire)}
+                          onError={(cause) => showToast('error', messageOf(cause))}
+                        />
+                      </Suspense>
                     )}
                     <ToastStack onDismiss={dismissToast} toasts={visibleToasts} />
                     <Composer
@@ -1363,72 +1402,93 @@ function App() {
           })}
       />
 
-      {directoryPickerOpen && (
-        <DirectoryPicker
-          initialPath={workspacePath}
-          recentPaths={recentWorkspacePaths}
-          onClose={() => setDirectoryPickerOpen(false)}
-          onError={(cause) => showToast('error', messageOf(cause))}
-          onSelect={selectWorkspace}
-        />
-      )}
-      {questionnaire && !questionnaireInComposer && (
-        <AskUserQuestionDialog
-          canMinimize={false}
-          key={String(
-            questionnaire
-              .request
-              .id,
-          )}
-          dialog={questionnaire}
-          sessionName={questionnaireSession?.name}
-          onClose={() => closeDialog(questionnaire)}
-          onError={(cause) => showToast('error', messageOf(cause))}
-          onOpenSession={openQuestionnaireSession}
-        />
-      )}
-      {dialog && !questionnaire && (
-        <ExtensionDialog
-          dialog={dialog}
-          onClose={() => closeDialog(dialog)}
-          onError={(cause) => showToast('error', messageOf(cause))}
-        />
-      )}
-      {commandPaletteOpen && (
-        <CommandPalette
-          commands={paletteCommands}
-          onClose={() => setCommandPaletteOpen(false)}
-        />
-      )}
-      {settingsOpen && (
-        <SettingsPanel
-          definitions={commandDefinitions}
-          shortcuts={shortcuts}
-          terminalCommand={terminalCommand}
-          themes={allThemes(themePreferences)}
-          activeThemeId={activeTheme.id}
-          onChange={(id, shortcut) => {
-            const next = { ...shortcuts, [id]: shortcut }
-            setShortcuts(next)
-            window.localStorage.setItem('pi-livecraft.shortcuts', JSON.stringify(next))
-          }}
-          onTerminalCommandChange={(value) => {
-            setTerminalCommand(value)
-            window.localStorage.setItem('pi-livecraft.terminal-command', value)
-          }}
-          onSelectTheme={selectTheme}
-          onDuplicateTheme={duplicateActiveTheme}
-          onRenameTheme={renameSelectedTheme}
-          onUpdateThemeColor={updateSelectedThemeColor}
-          onDeleteTheme={deleteSelectedTheme}
-          onResetTheme={resetSelectedTheme}
-          onReset={() => {
-            setShortcuts(defaultShortcuts)
-            window.localStorage.setItem('pi-livecraft.shortcuts', JSON.stringify(defaultShortcuts))
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {directoryPickerOpen && (
+          <LazyDirectoryPicker
+            initialPath={workspacePath}
+            recentPaths={recentWorkspacePaths}
+            onClose={() => setDirectoryPickerOpen(false)}
+            onError={(cause) => showToast('error', messageOf(cause))}
+            onSelect={selectWorkspace}
+          />
+        )}
+        {questionnaire && !questionnaireInComposer && (
+          <LazyAskUserQuestionDialog
+            canMinimize={false}
+            key={String(
+              questionnaire
+                .request
+                .id,
+            )}
+            dialog={questionnaire}
+            sessionName={questionnaireSession?.name}
+            onClose={() => closeDialog(questionnaire)}
+            onError={(cause) => showToast('error', messageOf(cause))}
+            onOpenSession={openQuestionnaireSession}
+          />
+        )}
+        {dialog && !questionnaire && (
+          <LazyExtensionDialog
+            dialog={dialog}
+            onClose={() => closeDialog(dialog)}
+            onError={(cause) => showToast('error', messageOf(cause))}
+          />
+        )}
+        {commandPaletteOpen && (
+          <LazyCommandPalette
+            commands={paletteCommands}
+            onClose={() => setCommandPaletteOpen(false)}
+          />
+        )}
+        {sessionSearchOpen && (
+          <SessionSearch
+            cwd={workspacePath}
+            onClose={() => setSessionSearchOpen(false)}
+            onSelect={(result) => {
+              const active = sessions.find((session) =>
+                session.sessionPath === result.sessionPath && session.status !== 'exited'
+              )
+              if (active) {
+                setSelectedId(active.id)
+              } else {
+                void startAndSelectSession(() => openSession(workspacePath, result.sessionPath))
+              }
+            }}
+          />
+        )}
+        {settingsOpen && (
+          <LazySettingsPanel
+            definitions={commandDefinitions}
+            shortcuts={shortcuts}
+            terminalCommand={terminalCommand}
+            themes={allThemes(themePreferences)}
+            activeThemeId={activeTheme.id}
+            onChange={(id, shortcut) => {
+              const next = { ...shortcuts, [id]: shortcut }
+              setShortcuts(next)
+              window.localStorage.setItem('pi-livecraft.shortcuts', JSON.stringify(next))
+            }}
+            onTerminalCommandChange={(value) => {
+              setTerminalCommand(value)
+              window.localStorage.setItem('pi-livecraft.terminal-command', value)
+            }}
+            onSelectTheme={selectTheme}
+            onDuplicateTheme={duplicateActiveTheme}
+            onRenameTheme={renameSelectedTheme}
+            onUpdateThemeColor={updateSelectedThemeColor}
+            onDeleteTheme={deleteSelectedTheme}
+            onResetTheme={resetSelectedTheme}
+            onReset={() => {
+              setShortcuts(defaultShortcuts)
+              window.localStorage.setItem(
+                'pi-livecraft.shortcuts',
+                JSON.stringify(defaultShortcuts),
+              )
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }

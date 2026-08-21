@@ -4,8 +4,13 @@ import { calculateManagerRuntimeRevision } from './manager-runtime.ts'
 
 const managerEntry = fileURLToPath(new URL('./manager.ts', import.meta.url))
 const restartExitCode = 75
+const stableUptimeMs = 10_000
+const initialBackoffMs = 1_000
+const maxBackoffMs = 30_000
 let child: ChildProcess | undefined
-let failureHold: NodeJS.Timeout | undefined
+let relaunchTimer: NodeJS.Timeout | undefined
+let stableTimer: NodeJS.Timeout | undefined
+let backoffDelayMs = initialBackoffMs
 let stopping = false
 
 process.on('SIGINT', () => stop('SIGINT'))
@@ -26,20 +31,35 @@ async function launch(): Promise<void> {
       },
       stdio: 'inherit',
     })
+    // Reset the crash backoff once the manager proves it can stay up.
+    stableTimer = setTimeout(() => {
+      stableTimer = undefined
+      backoffDelayMs = initialBackoffMs
+    }, stableUptimeMs)
+    stableTimer.unref()
     child.once('error', (error) => {
       console.error(`Pi manager failed to start: ${error.message}`)
+      child = undefined
+      scheduleRelaunch()
     })
     child.once('close', (code, signal) => {
       child = undefined
+      if (stableTimer) {
+        clearTimeout(stableTimer)
+        stableTimer = undefined
+      }
       if (stopping) process.exit(0)
-      if (code === restartExitCode) void launch()
-      else {
+      if (code === restartExitCode) {
+        // Intentional supervised restart (e.g. hot reload) — relaunch immediately.
+        backoffDelayMs = initialBackoffMs
+        void launch()
+      } else {
         console.error(
           `Pi manager stopped unexpectedly (${
             signal ?? code ?? 'unknown'
-          }); restart Pi Livecraft to recover.`,
+          }); relaunching in ${backoffDelayMs} ms.`,
         )
-        failureHold = setInterval(() => undefined, 60_000)
+        scheduleRelaunch()
       }
     })
   } catch (error) {
@@ -48,11 +68,23 @@ async function launch(): Promise<void> {
   }
 }
 
+/** Relaunches the manager after a growing delay, bounded to avoid a crash loop. */
+function scheduleRelaunch(): void {
+  if (stopping || relaunchTimer) return
+  const delay = backoffDelayMs
+  backoffDelayMs = Math.min(backoffDelayMs * 2, maxBackoffMs)
+  relaunchTimer = setTimeout(() => {
+    relaunchTimer = undefined
+    void launch()
+  }, delay)
+}
+
 /** Forwards application shutdown to the manager and bounds an unresponsive child. */
 function stop(signal: NodeJS.Signals): void {
   if (stopping) return
   stopping = true
-  if (failureHold) clearInterval(failureHold)
+  if (relaunchTimer) clearTimeout(relaunchTimer)
+  if (stableTimer) clearTimeout(stableTimer)
   if (!child) {
     process.exit(0)
     return

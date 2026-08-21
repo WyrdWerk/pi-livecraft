@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { ManagerClient } from './manager-client.ts'
 import { ManagerRuntimeMonitor } from './manager-runtime-monitor.ts'
-import { listRecentPiSessions, loadPiSession } from './pi-session-store.ts'
+import { listRecentPiSessions, loadPiSession, searchPiSessions } from './pi-session-store.ts'
 import {
   commitChanges,
   discardChanges,
@@ -47,6 +47,8 @@ const manager = new ManagerClient(host, managerPort)
 const eventClients = new Set<ServerResponse>()
 const liveSessionEvents = new Map<string, LiveSessionEvents>()
 let piEventSequence = 0
+const backendStartedAt = Date.now()
+let activeSessionCount: number | undefined
 const distDirectory = fileURLToPath(new URL('../dist/', import.meta.url))
 const quotas = new QuotaService(manager)
 const managerRuntime = new ManagerRuntimeMonitor(manager, (status) => {
@@ -71,6 +73,7 @@ manager.on('connected', () => {
   managerRuntime.connected()
   broadcast({ kind: 'event', event: 'manager_connected', sessionId: '' })
   void quotas.restoreFromIdleSession()
+  void refreshActiveSessionCount()
 })
 manager.on('disconnected', () => {
   managerRuntime.disconnected()
@@ -78,6 +81,7 @@ manager.on('disconnected', () => {
 })
 managerRuntime.start()
 manager.start()
+void refreshActiveSessionCount()
 
 const server = createServer((request, response) => {
   void route(request, response).catch((error) => {
@@ -91,6 +95,20 @@ server.listen(port, host, () => {
   console.log(`Pi backend listening on http://${host}:${port}`)
 })
 
+/** Records the current live-session count without coupling health polls to a manager round-trip. */
+async function refreshActiveSessionCount(): Promise<void> {
+  if (!manager.connected) {
+    activeSessionCount = undefined
+    return
+  }
+  try {
+    const list = await manager.request({ action: 'list' })
+    activeSessionCount = Array.isArray(list) ? list.length : undefined
+  } catch {
+    activeSessionCount = undefined
+  }
+}
+
 /** Centralizes HTTP routing so validation and responses remain consistent across endpoints. */
 async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const method = request.method ?? 'GET'
@@ -100,6 +118,10 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
     sendJson(response, manager.connected ? 200 : 503, {
       ok: true,
       managerConnected: manager.connected,
+      startedAt: new Date(backendStartedAt).toISOString(),
+      uptimeMs: Date.now() - backendStartedAt,
+      sessions: activeSessionCount,
+      managerRuntime: managerRuntime.status,
     })
     return
   }
@@ -148,7 +170,9 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   }
 
   if (method === 'GET' && url.pathname === '/api/sessions') {
-    sendJson(response, 200, await manager.request({ action: 'list' }))
+    const list = await manager.request({ action: 'list' })
+    if (Array.isArray(list)) activeSessionCount = list.length
+    sendJson(response, 200, list)
     return
   }
 
@@ -168,6 +192,14 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   if (method === 'GET' && url.pathname === '/api/sessions/recent') {
     const cwd = await resolveWorkingDirectory(url.searchParams.get('cwd') ?? '~/.pi')
     sendJson(response, 200, await listRecentPiSessions(cwd))
+    return
+  }
+
+  if (method === 'GET' && url.pathname === '/api/search') {
+    const query = url.searchParams.get('q')
+    if (!query || !query.trim()) throw new HttpError(400, 'A search query is required')
+    const cwd = await resolveWorkingDirectory(url.searchParams.get('cwd') ?? '~/.pi')
+    sendJson(response, 200, await searchPiSessions(cwd, query))
     return
   }
 

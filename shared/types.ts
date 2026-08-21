@@ -18,6 +18,15 @@ export interface RecentSession {
   updatedAt: number
 }
 
+export interface SessionSearchResult {
+  id: string
+  name: string
+  sessionPath: string
+  snippet: string
+  matchCount: number
+  updatedAt: number
+}
+
 export interface DirectoryEntry {
   name: string
   path: string
