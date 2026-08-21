@@ -65,6 +65,40 @@ export function formatDuration(value: number): string {
     new Intl.NumberFormat(navigator.language, { maximumFractionDigits: 1 }).format(value / 1000)
   } s`
 }
+/** Per-turn performance telemetry attached by `activeSessionMessages` from pi-tps entries. */
+export interface TurnTelemetry {
+  tps: number | null
+  rateUsdPerMTokens: number | null
+  timing: {
+    ttftMs: number | null
+    totalMs: number
+    stallMs: number
+    stallCount: number
+  }
+}
+
+/** Extracts pi-tps telemetry attached to an assistant message by the session snapshot. */
+export function messageTelemetry(message: JsonObject): TurnTelemetry | null {
+  const telemetry = isObject(message.telemetry) ? message.telemetry : null
+  const timing = telemetry && isObject(telemetry.timing) ? telemetry.timing : null
+  if (!telemetry || !timing || !isNumber(timing.totalMs)) return null
+  return {
+    tps: isNumber(telemetry.tps) ? telemetry.tps : null,
+    rateUsdPerMTokens: isNumber(telemetry.rateUsdPerMTokens) ? telemetry.rateUsdPerMTokens : null,
+    timing: {
+      ttftMs: isNumber(timing.ttftMs) ? timing.ttftMs : null,
+      totalMs: timing.totalMs,
+      stallMs: isNumber(timing.stallMs) ? timing.stallMs : 0,
+      stallCount: isNumber(timing.stallCount) ? timing.stallCount : 0,
+    },
+  }
+}
+
+/** Formats a tokens-per-second rate. */
+export function formatTps(value: number): string {
+  return `${value.toFixed(1)} tok/s`
+}
+
 function isNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }

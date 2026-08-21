@@ -11,7 +11,7 @@ import {
 } from 'react'
 import type { JsonObject } from '../../../shared/types.ts'
 import type { Activity } from './activity.ts'
-import { turnUsageByMessage } from './message-usage.ts'
+import { messageTelemetry, turnUsageByMessage } from './message-usage.ts'
 import {
   assistantTurnParts,
   conversationMessageEntries,
@@ -383,7 +383,13 @@ export function Conversation(
                     />
                   )
                 })}
-                {usage && <TurnUsage turnNumber={turnNumbers.get(index)} usage={usage} />}
+                {usage && (
+                  <TurnUsage
+                    telemetry={messageTelemetry(message)}
+                    turnNumber={turnNumbers.get(index)}
+                    usage={usage}
+                  />
+                )}
               </div>
             )
           }

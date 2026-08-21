@@ -5,7 +5,14 @@ import { CopyButton } from './CopyButton.tsx'
 import { ForkButton } from './ForkButton.tsx'
 import { Markdown } from './Markdown.tsx'
 import { hasVisibleContent, reasoningTextForDisplay } from './message-display.ts'
-import { formatTokens, formatTurnCost, type MessageUsage } from './message-usage.ts'
+import {
+  formatDuration,
+  formatTokens,
+  formatTps,
+  formatTurnCost,
+  type MessageUsage,
+  type TurnTelemetry,
+} from './message-usage.ts'
 
 /** Renders a visible protocol message with the default or custom presentation. */
 export const MessageCard = memo(
@@ -74,8 +81,14 @@ function DefaultCustomMessage({ message }: { message: JsonObject & { customType?
   )
 }
 
-/** Displays counters billed by Pi for a completed assistant response. */
-export function TurnUsage({ turnNumber, usage }: { turnNumber?: number; usage: MessageUsage }) {
+/** Displays counters billed by Pi and per-turn performance telemetry for a completed response. */
+export function TurnUsage(
+  { turnNumber, usage, telemetry }: {
+    turnNumber?: number
+    usage: MessageUsage
+    telemetry?: TurnTelemetry | null
+  },
+) {
   return (
     <dl className='turn-usage'>
       {turnNumber !== undefined && (
@@ -100,6 +113,36 @@ export function TurnUsage({ turnNumber, usage }: { turnNumber?: number; usage: M
         <dt>Output</dt>
         <dd>{formatTokens(usage.output)}</dd>
       </div>
+      {telemetry && (
+        <>
+          <div>
+            <dt>Speed</dt>
+            <dd>{telemetry.tps !== null ? formatTps(telemetry.tps) : '—'}</dd>
+          </div>
+          {telemetry.timing.ttftMs !== null && (
+            <div>
+              <dt>TTFT</dt>
+              <dd>{formatDuration(telemetry.timing.ttftMs)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Time</dt>
+            <dd>{formatDuration(telemetry.timing.totalMs)}</dd>
+          </div>
+          {telemetry.timing.stallMs > 0 && (
+            <div>
+              <dt>Stall</dt>
+              <dd>{formatDuration(telemetry.timing.stallMs)}×{telemetry.timing.stallCount}</dd>
+            </div>
+          )}
+          {telemetry.rateUsdPerMTokens !== null && (
+            <div>
+              <dt>Rate</dt>
+              <dd>${telemetry.rateUsdPerMTokens.toFixed(2)}/M</dd>
+            </div>
+          )}
+        </>
+      )}
     </dl>
   )
 }

@@ -639,8 +639,12 @@ function App() {
         if (
           event.method === 'notify' || (event.method === 'setStatus' && event.statusKey === 'agent')
         ) selectCreatedSession(sessionId)
-        if (event.method === 'notify' && typeof event.message === 'string')
-          showToast(event.notifyType === 'error' ? 'error' : 'notice', event.message, sessionId)
+        if (event.method === 'notify' && typeof event.message === 'string') {
+          // pi-tps telemetry now renders inline on the turn's assistant message; skip the
+          // duplicate transient toast for TPS banners so the stat shows once, persistently.
+          if (!/^TPS\b/.test(event.message))
+            showToast(event.notifyType === 'error' ? 'error' : 'notice', event.message, sessionId)
+        }
         // Intercept agent selector silently when Livecraft requested the options list.
         if (isAgentSelector(event) && agentOptionsLoadingRef.current[sessionId]) {
           const options = event.options.filter((o): o is string => typeof o === 'string')

@@ -95,8 +95,21 @@ export function activeSessionMessages(
     activeEntries.push(entry)
     id = typeof entry.parentId === 'string' ? entry.parentId : null
   }
+  activeEntries.reverse()
+  // Attach per-turn telemetry (pi-tps persists `type: 'custom'`, `customType: 'tps'`) to
+  // the most recent assistant message in the same turn. Telemetry commits at turn-end, after
+  // any tool results, so it follows the turn's final assistant message. Reset on user messages
+  // so a turn without an assistant reply never inherits a prior turn's metrics.
+  let lastAssistant: JsonObject | null = null
+  for (const entry of activeEntries) {
+    const message = isObject(entry.message) ? entry.message : null
+    if (message && message.role === 'user') lastAssistant = null
+    else if (message && message.role === 'assistant') lastAssistant = message
+    if (entry.customType === 'tps' && isObject(entry.data) && lastAssistant)
+      lastAssistant.telemetry = entry.data
+  }
   return visibleSessionMessages(
-    activeEntries.reverse().flatMap((entry) => messageFromEntry(entry, forkEntryIds)),
+    activeEntries.flatMap((entry) => messageFromEntry(entry, forkEntryIds)),
   )
 }
 
